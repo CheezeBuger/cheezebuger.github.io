@@ -1,12 +1,11 @@
 ---
 publish: true
 created: 2026-12-28
-modified: 2026-12-28T15:49:36.060Z
+modified: 2026-12-29T02:42:34.585Z
 published: 2026-12-28
 tags:
   - SfM
   - COLMAP
-  - Bundle-Adjustment
 date: 2026-12-28
 ---
 
