@@ -1,7 +1,7 @@
 ---
 publish: true
 created: 2026-12-28
-modified: 2026-12-28T15:00:20.186Z
+modified: 2026-12-28T15:49:36.060Z
 published: 2026-12-28
 tags:
   - SfM
@@ -2624,15 +2624,11 @@ PnP에서도 틀린 짝을 거르려고 RANSAC을 쓴다. 이름은 같지만 �
 
 ## 9 Bundle Adjustment로 함께 맞춘다
 
-지금까지는 앞에서 구한 값을 고정하고 다음 값을 구했다. **Bundle Adjustment(BA)** 는 카메라와 3D 점을 **모두 한꺼번에** 조금씩 움직여 가장 잘 맞는 상태를 찾는다.
+카메라를 한 대씩 이어 붙이면 작은 오차가 계속 쌓인다. 바로 옆 사진끼리는 잘 맞기 때문에 쌓이는 동안에는 눈에 띄지 않는다.
 
-얼마나 잘 맞는지는 **재투영 오차**로 잰다. 구한 3D 점을 구한 카메라로 다시 찍었을 때, 실제 특징점과 몇 픽셀 떨어져 있는지다.
+그런데 36대로 건물을 한 바퀴 돌면, 카메라 36은 다시 카메라 1 옆에 온다. 사진 1과 36을 매칭하면 **같은 점**이 보인다. 이때 사진 1, 2로 만든 3D 점을 사진 36에 투영해 보면 쌓인 오차가 드러난다.
 
-$$
-\min_{R,\,t,\,f,\,k,\,X} \ \sum_{i,\,j} \left\| \, u_{ij} - \text{다시 찍은 위치}(R_i, t_i, f, k, X_j) \, \right\|^2
-$$
-
-$u_{ij}$는 $i$번 사진에서 찾은 $j$번 점의 실제 픽셀 위치다. 이 식에서 $f$와 $k$는 모든 사진을 같은 카메라로 찍었을 때를 쓴 것이다.
+아래에서 버튼을 차례로 눌러 보자.
 
 ```interactive
 <!DOCTYPE html>
@@ -2640,7 +2636,7 @@ $u_{ij}$는 $i$번 사진에서 찾은 $j$번 점의 실제 픽셀 위치다. �
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>9. Bundle Adjustment: 카메라와 3D 점을 함께 맞추기</title>
+<title>9. Bundle Adjustment: 투영하고, 오차를 측정하고, 함께 움직이기</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -2663,46 +2659,58 @@ $u_{ij}$는 $i$번 사진에서 찾은 $j$번 점의 실제 픽셀 위치다. �
     word-break: keep-all;
   }
   h2 { font-size: 1.3rem; margin: 0 0 12px; }
+  h3 { font-size: 1rem; margin: 20px 0 4px; }
   p { margin: 12px 0 0; }
-  .views { display: grid; grid-template-columns: 1.7fr 1fr; gap: 12px; align-items: center; }
-  figure { margin: 0; min-width: 0; }
-  figcaption { font-size: .875rem; font-weight: 600; margin-bottom: 2px; }
+  button {
+    font: inherit; font-weight: 600; padding: 6px 14px; margin: 0 4px 8px 0; cursor: pointer;
+    border: 1px solid var(--accent); border-radius: 4px; background: none; color: var(--accent);
+  }
+  button[aria-pressed=true] { background: var(--accent); color: var(--bg); }
+  button:disabled { opacity: .45; cursor: default; }
+  #text { min-height: 5em; margin: 4px 0 12px; }
   svg { display: block; width: 100%; height: auto; border: 1px solid var(--line); user-select: none; }
   #space { cursor: grab; touch-action: pan-y; }
   #space text { fill: var(--text); font-size: 17px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: var(--halo); stroke-width: 4px; }
-  label { display: flex; justify-content: space-between; font-weight: 600; margin-top: 16px; }
-  input { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
-  #text { min-height: 5em; }
+  .photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { font-size: .875rem; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+  th, td { border-bottom: 1px solid var(--line); padding: 3px 2px; text-align: center; }
+  th:first-child { text-align: left; white-space: nowrap; }
+  i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; }
   .note { font-size: .875rem; color: var(--sub); }
   @media (max-width: 480px) {
-    .views { grid-template-columns: 1fr; }
-    #text { min-height: 8.3em; }
+    #text { min-height: 10em; }
+    table { font-size: .75rem; }
   }
 </style>
 </head>
 <body>
 
-<h2>9. Bundle Adjustment: 카메라와 3D 점을 함께 맞추기</h2>
+<h2>9. Bundle Adjustment: 투영하고, 오차를 측정하고, 함께 움직이기</h2>
 
-<div class="views">
-  <figure><svg id="space" viewBox="0 25 480 350" role="img" aria-label="건물 둘레의 카메라 36대와 3D 점을 보여주는 3차원 그림"></svg></figure>
-  <figure><figcaption>2번 사진</figcaption><svg id="photo" viewBox="0 0 200 200" role="img" aria-label="실제 특징점과 3D 점을 다시 찍은 위치의 차이"></svg></figure>
+<div id="buttons">
+  <button data-go="project">① 투영하기</button><button data-go="error">② 오차 측정</button><button data-go="adjust">③ BA 한 번</button>
 </div>
-
-<label for="step"><span>BA 반복 횟수</span><span id="stepOut"></span></label>
-<input id="step" type="range" min="0" max="10" value="0">
-<p><b>평균 재투영 오차: <span id="error"></span></b></p>
 <p id="text" aria-live="polite"></p>
-<p class="note">사진의 ●는 실제로 찍힌 특징점, ✕는 구한 3D 점을 구한 카메라로 다시 찍은 위치입니다. 오차는 사진 폭을 1000픽셀로 본 값입니다. 3D 그림은 끌어서 돌려 볼 수 있습니다. 여기서는 카메라 높이와 3D 점만 맞춥니다. 실제 BA는 카메라의 위치와 방향, 초점거리와 왜곡까지 함께 맞추고, 오차가 0이 되지는 않습니다.</p>
+
+<svg id="space" viewBox="0 25 480 350" role="img" aria-label="카메라 36대와 3D 점을 보여주는 3차원 그림"></svg>
+<div class="photos" id="photos"></div>
+
+<h3>투영 오차(픽셀)</h3>
+<table id="errors"></table>
+<p><b>사진 36장 전체의 오차 제곱의 합: <span id="sum"></span></b></p>
+
+<h3>이번 BA에서 바뀐 값</h3>
+<table id="changes"></table>
+
+<p class="note">●는 사진에서 찾은 특징점, ✕는 3D 점을 투영한 위치입니다. 사진 폭은 1000픽셀입니다. 3D 그림은 끌어서 돌려 볼 수 있습니다. 그림에는 사진 36, 1, 2에 보이는 점만 그렸지만, BA는 사진 36장과 다른 벽의 점까지 모두 써서 계산합니다. 카메라 1은 기준이라 움직이지 않습니다. 쌓인 오차는 잘 보이도록 크게 넣었습니다. 실제 COLMAP은 카메라를 추가하는 도중에도 BA를 해서 이만큼 쌓이지는 않습니다.</p>
 
 <script>
 const $ = id => document.getElementById(id);
-const COLORS = ["#e03131", "#f08c00", "#2f9e44", "#1c7ed6", "#ae3ec9", "#15aabf",
-  "#ffd43b", "#f783ac", "#94d82d", "#9c5a2c", "#b197fc", "#63e6be",
-  "#ff6b4a", "#2b3fd6", "#0b6e4f", "#e8c39e", "#d6006c", "#8ec9ff",
-  "#7a7a00", "#5f1fa8", "#f2f2f2", "#8c1c2c", "#39ff6a", "#e58bff"];
-const MARKS = 6;                                // 한 번에 색칠할 점의 수
-const COUNT = 36, RADIUS = 6, VIEW = 0.46;      // 카메라 수, 건물까지의 거리, 사진 절반의 폭(노멀좌표)
+const COLORS = ["#e03131", "#f08c00", "#2f9e44", "#1c7ed6", "#ae3ec9", "#15aabf", "#ffd43b", "#f783ac", "#94d82d", "#9c5a2c"];
+const COUNT = 36, RADIUS = 6, WIDTH = 1000;      // 카메라 수, 건물까지의 거리, 사진 폭(픽셀)
+const SHOWN = [35, 0, 1];                       // 사진을 보여줄 카메라: 36, 1, 2번
 
 // ----- 건물: 첫 자료와 같은 45도 돌아간 상자. X는 오른쪽, Y는 아래, Z는 앞쪽 -----
 const HALF = 2.5, TALL = 3.2, SCALE = 0.52;
@@ -2722,61 +2730,50 @@ const faces = [-1, 1, 3, 5].map((turn, i) => {
   return { normal, corner: at(-HALF, -TALL), parts, windows };
 });
 const roof = faces.map(f => f.corner);
-const points = faces.flatMap(f => f.windows.flat().map(pos => ({ pos, normal: f.normal })));
 
-// ----- 카메라: truth는 실제 위치, estimate는 SfM이 구한 위치(높이가 조금씩 틀림) -----
-let seed = 5;
-const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-const cameras = Array.from({ length: COUNT }, (_, i) => {
-  const a = i * 2 * Math.PI / COUNT, truth = [RADIUS * Math.sin(a), 0, -RADIUS * Math.cos(a)];
-  const wobble = i === 0 ? 0 : (random() - 0.5) * 1.1;   // 첫 카메라가 기준이다
-  return { truth, estimate: [truth[0], wobble, truth[2]], right: [Math.cos(a), 0, Math.sin(a)], forward: [-Math.sin(a), 0, Math.cos(a)] };
-});
+// ----- 3D 점: 앞의 두 벽에 5개씩(색을 칠해 보여준다), 뒤의 두 벽에 8개씩 -----
+const pick = (face, list) => list.map(([w, c]) => ({ pos: faces[face].windows[w][c], normal: faces[face].normal }));
+const back = [[0, 0], [2, 1], [4, 0], [5, 2], [6, 3], [8, 1], [9, 3], [11, 2]];
+const points = [
+  ...pick(0, [[0, 0], [2, 1], [4, 0], [9, 3], [11, 2]]),
+  ...pick(1, [[0, 0], [1, 1], [2, 2], [4, 3], [5, 2]]),
+  ...pick(2, back), ...pick(3, back),
+];
+const FRONT = COLORS.length;                    // 앞의 두 벽에 있는 점의 수
 
 const sub = (a, b) => a.map((v, i) => v - b[i]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-// 3D 점이 카메라의 사진 어디에 찍히는지 노멀좌표로 구한다.
-function shoot(cam, pos) {
-  const d = sub(pos, cam.truth), z = dot(d, cam.forward);
-  return [dot(d, cam.right) / z, d[1] / z];
+const times = (R, v) => R.map(row => dot(row, v));
+const product = (A, B) => A.map(row => [0, 1, 2].map(j => dot(row, B.map(r => r[j]))));
+// 회전 벡터 w(라디안)를 회전행렬로 바꾼다.
+function rotation(w) {
+  const a = Math.hypot(...w) || 1e-12, [x, y, z] = w.map(v => v / a), c = Math.cos(a), s = Math.sin(a), q = 1 - c;
+  return [[c + x * x * q, x * y * q - z * s, x * z * q + y * s], [y * x * q + z * s, c + y * y * q, y * z * q - x * s], [z * x * q - y * s, z * y * q + x * s, c + z * z * q]];
 }
-function sees(cam, p) {
-  const d = sub(cam.truth, p.pos);
-  return dot(d, p.normal) / Math.hypot(...d) > 0.15;      // 너무 비스듬하면 매칭되지 않는다
+const centerOf = ({ R, t }) => [0, 1, 2].map(j => -(R[0][j] * t[0] + R[1][j] * t[1] + R[2][j] * t[2]));
+
+// 3D 점을 투영한다. P = R X + t → 노멀좌표 → 왜곡 → 픽셀
+function shoot({ f, k }, { R, t }, X) {
+  const RX = times(R, X), P = RX.map((v, i) => v + t[i]), x = P[0] / P[2], y = P[1] / P[2], rr = x * x + y * y, d = 1 + k * rr;
+  return { RX, P, x, y, rr, d, uv: [f * d * x + WIDTH / 2, f * d * y + WIDTH / 2] };
 }
 
-// ----- 카메라가 n대일 때 색칠할 점 6개: n-1, n, n+1번 사진에 모두 보이는 점 -----
-const chosen = [];
-const canUse = (p, n) => n <= COUNT && [cameras[n - 2], cameras[n - 1], cameras[n]].filter(Boolean).every(c => sees(c, p));
-const life = (p, n) => { let end = n; while (canUse(p, end)) end++; return end - n; };   // 앞으로 몇 대 동안 보이는지
-let slots = Array(MARKS).fill(null);
-const colorOf = new Map();                      // 점마다 정해진 색
-for (let n = 2; n <= COUNT; n++) {
-  // 점이 한꺼번에 바뀌면 앞의 카메라와 이어지지 않는다. 곧 사라질 점을 두 개씩 미리 바꾼다.
-  const left = slots.map(p => p ? life(p, n) : 0), soon = left.map((v, i) => i).sort((a, b) => left[a] - left[b]).slice(0, 2);
-  const fresh = Math.max(...points.map(p => life(p, n)));
-  slots = slots.map((p, i) => left[i] === 0 || (soon.includes(i) && left[i] <= 6 && fresh > left[i] + 3) ? null : p);
-  slots.forEach((p, i) => {
-    if (p) return;
-    const score = q => {                             // 오래 보이고, 다른 점과 떨어진 점을 고른다
-      const a = shoot(cameras[n - 1], q.pos);
-      const gap = Math.min(VIEW, ...slots.filter(Boolean).map(o => { const b = shoot(cameras[n - 1], o.pos); return Math.hypot(a[0] - b[0], a[1] - b[1]); }));
-      return gap / VIEW + Math.min(life(q, n), 12) / 24;
-    };
-    slots[i] = points.filter(q => canUse(q, n) && !slots.includes(q)).reduce((best, q) => score(q) > score(best) ? q : best);
-    if (!colorOf.has(slots[i])) colorOf.set(slots[i], COLORS[colorOf.size]);
-  });
-  chosen[n] = [...slots];
-}
+// ----- 실제 상태와 찾은 특징점 -----
+let seed = 11;
+const random = () => (seed = seed * 16807 % 2147483647) / 2147483647 * 2 - 1;
+const lookFrom = degree => {
+  const a = degree * Math.PI / 180, C = [RADIUS * Math.sin(a), 0, -RADIUS * Math.cos(a)];
+  const R = [[Math.cos(a), 0, Math.sin(a)], [0, 1, 0], [-Math.sin(a), 0, Math.cos(a)]];
+  return { R, t: times(R, C).map(v => -v) };
+};
+const truth = { f: 1100, k: -0.25, cams: Array.from({ length: COUNT }, (_, c) => lookFrom(c * 360 / COUNT)), spots: points.map(p => p.pos) };
+const seen = truth.cams.flatMap((cam, c) => points.flatMap((p, m) => {
+  const d = sub(centerOf(cam), p.pos);
+  if (dot(d, p.normal) / Math.hypot(...d) < 0.3) return [];      // 그 벽이 보이지 않는다
+  return [{ c, m, uv: shoot(truth, cam, p.pos).uv.map(v => v + random()) }];
+}));
 
-// ----- Bundle Adjustment -----
-const marks = [...colorOf.keys()];                 // 8번에서 만든 3D 점 24개
-const seen = cameras.flatMap((cam, c) => marks.flatMap((p, m) => sees(cam, p) ? [{ c, m, uv: shoot(cam, p.pos) }] : []));
-// 높이가 h인 카메라로 점 pos를 다시 찍는다.
-function reshoot(c, h, pos) {
-  const cam = cameras[c], d = [pos[0] - cam.truth[0], pos[1] - h, pos[2] - cam.truth[2]], z = dot(d, cam.forward);
-  return { z, uv: [dot(d, cam.right) / z, d[1] / z] };
-}
+// ----- Bundle Adjustment (Levenberg-Marquardt) -----
 function solve(A, b) {                             // 연립방정식 A x = b
   const n = b.length;
   for (let i = 0; i < n; i++) {
@@ -2794,132 +2791,280 @@ function solve(A, b) {                             // 연립방정식 A x = b
   }
   return b;
 }
-// 재투영 오차의 제곱합을 줄이는 방향으로 한 번 움직인다. 첫 카메라는 기준이라 움직이지 않는다.
-function adjust({ heights, spots }, moveCameras, rate) {
-  const cams = moveCameras ? COUNT - 1 : 0, size = cams + marks.length * 3;
-  const A = Array.from({ length: size }, () => new Float64Array(size)), b = new Float64Array(size);
-  for (const { c, m, uv } of seen) {
-    const now = reshoot(c, heights[c], spots[m]), { right, forward } = cameras[c];
-    for (const k of [0, 1]) {
-      const axis = k ? [0, 1, 0] : right;
-      const slope = [0, 1, 2].map(i => [cams + m * 3 + i, (axis[i] - now.uv[k] * forward[i]) / now.z]);
-      if (moveCameras && c > 0 && k) slope.push([c - 1, -1 / now.z]);
-      for (const [i, si] of slope) {
-        b[i] += si * (uv[k] - now.uv[k]);
-        for (const [j, sj] of slope) A[i][j] += si * sj;
-      }
+const errorOf = (s, o) => { const { uv } = shoot(s, s.cams[o.c], s.spots[o.m]); return Math.hypot(o.uv[0] - uv[0], o.uv[1] - uv[1]); };
+const sumOf = s => seen.reduce((sum, o) => sum + errorOf(s, o) ** 2, 0);
+
+// 변수 순서: f, k, 카메라 2~36의 회전과 이동(6개씩), 3D 점(3개씩). 카메라 1은 기준이다.
+const FIRST_SPOT = 2 + (COUNT - 1) * 6, SIZE = FIRST_SPOT + points.length * 3;
+function slopes(s, { c, m }) {                     // 픽셀 (u, v)를 각 변수로 미분한 값
+  const cam = s.cams[c], { RX, P, x, y, rr, d, uv } = shoot(s, cam, s.spots[m]), { f, k } = s;
+  const dx = [f * (d + 2 * k * x * x), f * 2 * k * x * y], dy = [dx[1], f * (d + 2 * k * y * y)];
+  const rows = [0, 1].map(i => {
+    const a = [dx[i] / P[2], dy[i] / P[2], -(dx[i] * x + dy[i] * y) / P[2]];             // P로 미분
+    const row = [[0, d * [x, y][i]], [1, f * rr * [x, y][i]]];
+    if (c > 0) {
+      const turn = [RX[1] * a[2] - RX[2] * a[1], RX[2] * a[0] - RX[0] * a[2], RX[0] * a[1] - RX[1] * a[0]];
+      for (const j of [0, 1, 2]) row.push([2 + (c - 1) * 6 + j, turn[j]], [5 + (c - 1) * 6 + j, a[j]]);
     }
-  }
-  const x = solve(A, b);
+    for (const j of [0, 1, 2]) row.push([FIRST_SPOT + m * 3 + j, a[0] * cam.R[0][j] + a[1] * cam.R[1][j] + a[2] * cam.R[2][j]]);
+    return row;
+  });
+  return { rows, uv };
+}
+function move(s, step, part = 1) {                 // 모든 변수를 한꺼번에 움직인다
+  const x = step.map(v => v * part);
   return {
-    heights: heights.map((h, c) => moveCameras && c > 0 ? h + rate * x[c - 1] : h),
-    spots: spots.map((p, m) => p.map((v, i) => v + rate * x[cams + m * 3 + i])),
+    f: s.f + x[0], k: s.k + x[1],
+    cams: s.cams.map((cam, c) => {
+      if (c === 0) return cam;
+      const at = 2 + (c - 1) * 6;
+      return { R: product(rotation([...x.slice(at, at + 3)]), cam.R), t: cam.t.map((v, j) => v + x[at + 3 + j]) };
+    }),
+    spots: s.spots.map((p, m) => p.map((v, j) => v + x[FIRST_SPOT + m * 3 + j])),
   };
 }
-// 시작: 높이가 틀린 카메라들로 3D 점을 구한 상태
-let state = { heights: cameras.map(c => c.estimate[1]), spots: marks.map(p => p.pos) };
-for (let i = 0; i < 5; i++) state = adjust(state, false, 1);
-const states = [state];
-// 변화가 보이도록 한 번에 절반씩만 움직인다.
-for (let i = 0; i < 10; i++) states.push(state = adjust(state, true, 0.5));
-const errorOf = ({ heights, spots }) => seen.reduce((sum, { c, m, uv }) => {
-  const now = reshoot(c, heights[c], spots[m]).uv;
-  return sum + Math.hypot(now[0] - uv[0], now[1] - uv[1]);
-}, 0) / seen.length / (2 * VIEW) * 1000;
-
-// ----- 그리기 -----
-const path = pts => "M" + pts.map(p => p.map(v => v.toFixed(1)).join(" ")).join("L") + "Z";
-const circle = ([x, y], r, attr) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" ${attr}/>`;
-
-const drawFaces = (isFront, view) => faces.filter(isFront).map(f =>
-  f.parts.map(([color, pts]) => `<path d="${path(pts.map(view))}" fill="var(${color})"/>`).join("")).join("");
-
-const SHOWN = 1;                                   // 사진과 레이를 보여줄 카메라(2번)
-const shown = seen.filter(o => o.c === SHOWN);
-function drawPhoto({ heights, spots }) {
-  const cam = cameras[SHOWN], view = uv => uv.map(v => 100 + v / VIEW * 100);
-  let svg = `<rect width="200" height="100" fill="var(--sky)"/><rect y="100" width="200" height="100" fill="var(--ground)"/>`;
-  svg += drawFaces(f => dot(sub(cam.truth, f.corner), f.normal) > 0, pos => view(shoot(cam, pos)));
-  for (const { m, uv } of shown) {
-    const color = colorOf.get(marks[m]), a = view(uv), b = view(reshoot(SHOWN, heights[SHOWN], spots[m]).uv);
-    const [x, y] = b, cross = `M${x - 4} ${y - 4}L${x + 4} ${y + 4}M${x - 4} ${y + 4}L${x + 4} ${y - 4}`;
-    svg += line(a, b, `stroke="${color}" stroke-width="2"`) + circle(a, 5, `fill="${color}" stroke="var(--halo)" stroke-width="1.5"`);
-    svg += `<path d="${cross}" stroke="var(--halo)" stroke-width="4.5"/><path d="${cross}" stroke="${color}" stroke-width="2"/>`;
+let lambda = 1e-4;
+function adjust(s, only) {                         // only: 이 사진들로 3D 점만 구한다
+  const H = Array.from({ length: SIZE }, () => new Float64Array(SIZE)), g = new Float64Array(SIZE);
+  const used = only ? seen.filter(only) : seen, sum = v => used.reduce((total, o) => total + errorOf(v, o) ** 2, 0);
+  for (const o of used) {
+    const { rows, uv } = slopes(s, o);
+    rows.forEach((row, i) => {
+      if (only) row = row.filter(([a]) => a >= FIRST_SPOT);
+      for (const [a, va] of row) {
+        g[a] += va * (o.uv[i] - uv[i]);
+        for (const [b, vb] of row) H[a][b] += va * vb;
+      }
+    });
   }
-  $("photo").innerHTML = svg;
+  for (let tries = 0; tries < 20; tries++) {
+    const step = solve(H.map((row, i) => { const r = row.slice(); r[i] = r[i] * (1 + lambda) || 1; return r; }), g.slice());
+    const next = move(s, step);
+    if (sum(next) < sum(s)) { lambda /= 10; return { step, next }; }    // 줄었으면 받아들인다
+    lambda *= 10;                                                           // 늘었으면 되돌리고 더 작게 움직인다
+  }
+  return null;
 }
 
-let yaw = 0.5, pitch = 0.55;
+// 시작: 카메라를 한 대씩 이어 붙이면서 오차가 조금씩 쌓인 상태. 카메라 2까지는 맞다.
+const drifted = truth.cams.map(({ R, t }, c) => {
+  const part = Math.max(0, c - 1) / (COUNT - 2), Q = rotation([0.05 * part, 0.1 * part, 0.04 * part]), shift = [0.15 * part, -0.55 * part, 0.1 * part];
+  const turned = product(R, [0, 1, 2].map(i => Q.map(row => row[i])));       // R Qᵀ
+  return { R: turned, t: t.map((v, i) => v - dot(turned[i], shift)) };
+});
+let start = { f: 1085, k: -0.2, cams: drifted, spots: truth.spots };
+// 앞의 점은 사진 1, 2로, 나머지 점은 그 점이 보이는 사진들로 구한다.
+for (let i = 0; i < 4; i++) start = adjust(start, o => o.m < FRONT ? o.c < 2 : true)?.next ?? start;
+lambda = 1e-4;
+const states = [start], steps = [];
+while (steps.length < 10) {
+  const now = states.at(-1), result = adjust(now);
+  if (!result) break;
+  states.push(result.next); steps.push(result.step);
+  if (1 - sumOf(result.next) / sumOf(now) < 0.05) break;                    // 거의 줄지 않으면 끝
+}
+
+// ----- 그리기 -----
+const at = p => p.map(v => v.toFixed(1)).join(" ");
+const path = pts => "M" + pts.map(at).join("L") + "Z";
+const line = (a, b, attr) => `<path d="M${at(a)}L${at(b)}" fill="none" ${attr}/>`;
+const circle = ([x, y], r, attr) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" ${attr}/>`;
+const drawFaces = (isFront, view) => faces.filter(isFront).map(f =>
+  f.parts.map(([color, pts]) => `<path d="${path(view(pts))}" fill="var(${color})"/>`).join("")).join("");
+// 왜곡된 사진에서는 직선이 휘므로 변을 잘게 나눈다.
+const split = pts => pts.flatMap((p, i) => [0, 1, 2, 3, 4, 5].map(n => p.map((v, j) => v + (pts[(i + 1) % pts.length][j] - v) * n / 6)));
+const toPhoto = uv => uv.map(v => v / WIDTH * 200);
+const backgrounds = SHOWN.map(c => truth.cams[c]).map(cam =>
+  `<rect width="200" height="100" fill="var(--sky)"/><rect y="100" width="200" height="100" fill="var(--ground)"/>` +
+  drawFaces(f => dot(sub(centerOf(cam), f.corner), f.normal) > 0, pts => split(pts).map(p => toPhoto(shoot(truth, cam, p).uv))));
+
+let round = 0, phase = "start";                    // BA를 한 횟수, 지금 보여주는 단계
+function drawPhotos(s) {
+  $("photos").innerHTML = SHOWN.map((c, i) => {
+    const cam = s.cams[c];
+    let svg = backgrounds[i];
+    for (const o of seen) if (o.c === c) {
+      const color = COLORS[o.m], a = toPhoto(o.uv), b = toPhoto(shoot(s, cam, s.spots[o.m]).uv), [x, y] = b;
+      if (phase === "error" || phase === "adjust") svg += line(a, b, 'stroke="var(--halo)" stroke-width="5"') + line(a, b, `stroke="${color}" stroke-width="2.5"`);
+      svg += circle(a, 4.5, `fill="${color}" stroke="var(--halo)" stroke-width="1.5"`);
+      if (phase === "start") continue;
+      const cross = `M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x - 5} ${y + 5}L${x + 5} ${y - 5}`;
+      svg += `<path d="${cross}" stroke="var(--halo)" stroke-width="5"/><path d="${cross}" stroke="${color}" stroke-width="2.2"/>`;
+    }
+    return `<figure><figcaption>사진 ${c + 1}</figcaption><svg viewBox="0 0 200 200" role="img" aria-label="사진 ${c + 1}의 특징점과 투영한 위치">${svg}</svg></figure>`;
+  }).join("");
+}
+
+let yaw = 0.45, pitch = 0.5;
 function project([X, Y, Z]) {
   const x = X * Math.cos(yaw) + Z * Math.sin(yaw), z = Z * Math.cos(yaw) - X * Math.sin(yaw);
   return [240 + 32 * x, 200 + 32 * (Y * Math.cos(pitch) - z * Math.sin(pitch))];
 }
-const line = (a, b, attr) => `<path d="M${a.map(v => v.toFixed(1)).join(" ")}L${b.map(v => v.toFixed(1)).join(" ")}" fill="none" ${attr}/>`;
-
-function drawCamera(c, height, attr) {
-  const { truth, right, forward } = cameras[c], at = [truth[0], height, truth[2]], size = VIEW * 1.1;
+function drawCamera({ R, t }, f, attr) {
+  const C = centerOf({ R, t }), size = WIDTH / 2 / f;
   const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) =>
-    project([0, 1, 2].map(i => at[i] + forward[i] * 1.1 + right[i] * a * size + (i === 1 ? b * size : 0))));
-  const o = project(at), far = corners.map(q => `M${o.map(v => v.toFixed(1)).join(" ")}L${q.map(v => v.toFixed(1)).join(" ")}`).join("");
-  return `<path d="${path(corners)}${far}" fill="none" ${attr}/>`;
+    project([0, 1, 2].map(j => C[j] + 0.9 * (R[2][j] + R[0][j] * a * size + R[1][j] * b * size))));
+  return `<path d="${path(corners)}${corners.map(q => `M${at(project(C))}L${at(q)}`).join("")}" fill="none" ${attr}/>`;
 }
-
-function draw() {
-  const n = +$("step").value, now = states[n], { heights, spots } = now;
-  drawPhoto(now);
-
+function drawSpace(s) {
   const look = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
-  let svg = `<g opacity=".5">${drawFaces(f => dot(f.normal, look) < 0, project)}<path d="${path(roof.map(project))}" fill="var(--roof)"/></g>`;
-  cameras.forEach((cam, c) => { if (c !== SHOWN) svg += drawCamera(c, heights[c], 'stroke="var(--old)" stroke-width="1.2"'); });
-  // 2번 카메라에서 실제 픽셀 방향으로 쏜 레이. 점선은 레이와 3D 점이 어긋난 만큼이다.
-  const { truth, right, forward } = cameras[SHOWN], from = [truth[0], heights[SHOWN], truth[2]];
-  for (const { m, uv } of shown) {
-    const z = reshoot(SHOWN, heights[SHOWN], spots[m]).z, color = colorOf.get(marks[m]);
-    const end = from.map((v, i) => v + z * (forward[i] + right[i] * uv[0] + (i === 1 ? uv[1] : 0)));
-    svg += line(project(from), project(end), `stroke="${color}" stroke-width="1.8"`);
-    svg += line(project(end), project(spots[m]), `stroke="${color}" stroke-width="1.8" stroke-dasharray="3 2"`);
+  let svg = `<g opacity=".45">${drawFaces(f => dot(f.normal, look) < 0, pts => pts.map(project))}<path d="${path(roof.map(project))}" fill="var(--roof)"/></g>`;
+  if (phase !== "start") for (const { c, m } of seen) if (SHOWN.includes(c))
+    svg += line(project(s.spots[m]), project(centerOf(s.cams[c])), `stroke="${COLORS[m]}" stroke-width="1" opacity=".75"`);
+  if (phase === "adjust") {                        // 움직이기 전 위치
+    const old = states[round - 1];
+    SHOWN.filter(c => c > 0).forEach(c => svg += drawCamera(old.cams[c], old.f, 'stroke="var(--old)" stroke-width="1.5" stroke-dasharray="4 3"'));
+    old.spots.slice(0, FRONT).forEach((p, m) => svg += circle(project(p), 4, `fill="none" stroke="${COLORS[m]}" stroke-width="1.5"`) + line(project(p), project(s.spots[m]), `stroke="${COLORS[m]}" stroke-width="1.5"`));
   }
-  svg += drawCamera(SHOWN, heights[SHOWN], 'stroke="var(--text)" stroke-width="2.2"');
-  spots.forEach((p, m) => svg += circle(project(p), 4, `fill="${colorOf.get(marks[m])}" stroke="var(--halo)"`));
-  const [x, y] = project([truth[0] * 1.17, heights[SHOWN], truth[2] * 1.17]);
-  svg += `<text x="${x.toFixed(1)}" y="${(y + 6).toFixed(1)}">2</text>`;
+  s.cams.forEach((cam, c) => { if (!SHOWN.includes(c)) svg += drawCamera(cam, s.f, 'stroke="var(--old)" stroke-width="1"'); });
+  SHOWN.forEach(c => {
+    const cam = s.cams[c];
+    svg += drawCamera(cam, s.f, `stroke="var(${c === COUNT - 1 ? "--accent" : "--text"})" stroke-width="2"`);
+    const [x, y] = project(centerOf(cam).map((v, j) => j === 1 ? v : v * 1.12));
+    svg += `<text x="${x.toFixed(1)}" y="${(y + 6).toFixed(1)}">${c + 1}</text>`;
+  });
+  s.spots.slice(0, FRONT).forEach((p, m) => svg += circle(project(p), 4.5, `fill="${COLORS[m]}" stroke="var(--halo)"`));
   $("space").innerHTML = svg;
-
-  $("stepOut").textContent = n + "번";
-  $("error").textContent = errorOf(now).toFixed(1) + "픽셀";
-  $("text").innerHTML = n === 0
-    ? "카메라 높이가 들쑥날쑥해서, 3D 점을 다시 찍은 위치(✕)가 실제 특징점(●)과 어긋납니다. 이 차이가 <b>재투영 오차</b>입니다."
-    : n < 10
-    ? "모든 사진의 재투영 오차가 함께 줄어들도록 <b>카메라들과 3D 점을 동시에</b> 조금씩 움직입니다."
-    : "✕와 ●가 겹치고, 들쑥날쑥하던 <b>카메라 높이도 맞춰졌습니다.</b> 높이가 같다고 알려준 것이 아니라, 재투영 오차를 줄인 결과입니다.";
 }
 
-// 화면을 한 번 그리는 동안 여러 번 움직여도 한 번만 다시 그린다.
-let waiting = false;
-function drawSoon() {
-  if (waiting) return;
-  waiting = true;
-  requestAnimationFrame(() => { waiting = false; draw(); });
+function drawTables(s) {
+  const measured = phase === "error" || phase === "adjust";
+  $("errors").innerHTML = `<tr><th></th>${COLORS.map(c => `<th><i style="background:${c}"></i></th>`).join("")}</tr>` + SHOWN.map(c =>
+    `<tr><th>사진 ${c + 1}</th>${COLORS.map((_, m) => {
+      const o = seen.find(o => o.c === c && o.m === m);
+      return `<td>${!o ? "" : measured ? errorOf(s, o).toFixed(0) : "·"}</td>`;
+    }).join("")}</tr>`).join("");
+  const show = v => Math.round(sumOf(v)).toLocaleString();
+  $("sum").textContent = !measured ? "-" : phase === "error" ? show(s) : `${show(states[round - 1])} → ${show(s)}`;
+
+  const step = phase === "adjust" ? steps[round - 1] : null, old = states[round - 1], now = states[round];
+  const signed = (v, n) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(n);
+  const rows = [["초점거리 f", step && `${old.f.toFixed(0)} → ${now.f.toFixed(0)} (${signed(step[0], 0)})`],
+    ["왜곡 계수 k", step && `${old.k.toFixed(3)} → ${now.k.toFixed(3)} (${signed(step[1], 3)})`]];
+  for (const c of SHOWN.filter(c => c > 0)) {
+    const turn = step && [...step.slice(2 + (c - 1) * 6, 5 + (c - 1) * 6)].map(v => signed(v * 180 / Math.PI, 1) + "°");
+    const shift = step && sub(centerOf(now.cams[c]), centerOf(old.cams[c])).map(v => signed(v, 2));
+    rows.push([`카메라 ${c + 1} 회전`, step && `위아래 ${turn[0]}, 좌우 ${turn[1]}, 기울임 ${turn[2]}`], [`카메라 ${c + 1} 위치`, step && `X ${shift[0]}, Y ${shift[1]}, Z ${shift[2]}`]);
+  }
+  const average = list => (list.reduce((a, b) => a + b, 0) / list.length).toFixed(2);
+  rows.push(["카메라 3~35", step && `평균 ${average(now.cams.slice(2, 35).map((cam, i) => Math.hypot(...sub(centerOf(cam), centerOf(old.cams[i + 2])))))} 이동`]);
+  rows.push([`3D 점 ${points.length}개`, step && `평균 ${average(now.spots.map((p, m) => Math.hypot(...sub(p, old.spots[m]))))} 이동`]);
+  $("changes").innerHTML = rows.map(([name, value]) => `<tr><th>${name}</th><td>${value || "-"}</td></tr>`).join("");
 }
-$("step").addEventListener("input", drawSoon);
+
+function draw(s = states[round]) { drawSpace(s); drawPhotos(s); drawTables(s); }
+function drawControls() {
+  const done = round === steps.length;
+  for (const b of document.querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.go === phase);
+  const last = document.querySelector("[data-go=adjust]");
+  last.textContent = round ? `③ BA 한 번 더 (${round}번 함)` : "③ BA 한 번";
+  last.disabled = done;
+  $("text").innerHTML = {
+    start: "카메라를 한 대씩 이어 붙여 36대가 됐습니다. 붙일 때마다 생긴 작은 오차가 쌓여서, <b>카메라 36이 카메라 1 옆에 제대로 오지 못했습니다.</b> 색칠한 3D 점은 사진 1, 2로 구한 것입니다.",
+    project: "사진 1, 2로 구한 3D 점을 사진 36, 1, 2에 투영합니다. 투영한 위치가 ✕입니다. 사진 36도 사진 1 옆이라 <b>같은 점</b>이 보입니다.",
+    error: `사진 1, 2는 점을 구할 때 쓴 사진이라 오차가 작습니다. 처음으로 비교한 <b>사진 36에서 쌓인 오차가 크게 드러납니다.</b> 36장에서 보이는 곳 ${seen.length}개의 오차를 제곱해 모두 더한 <b>값 하나</b>를 줄이는 것이 BA입니다.`,
+    adjust: done
+      ? "오차가 더는 거의 줄지 않아서 멈춥니다. 남은 오차는 특징점을 찾을 때 생긴 작은 오차입니다."
+      : "카메라 36만 옮긴 것이 아니라, 초점거리, 왜곡 계수, <b>카메라 2~36과 3D 점을 한꺼번에</b> 움직이고 다시 투영했습니다. 점선은 움직이기 전 카메라, 속이 빈 원은 움직이기 전 3D 점입니다.",
+  }[phase];
+}
+
+let moving = 0;
+document.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+  cancelAnimationFrame(moving);
+  phase = b.dataset.go;
+  round = phase === "adjust" ? round + 1 : 0;
+  drawControls();
+  if (phase !== "adjust") return draw();
+  const began = performance.now(), from = states[round - 1], step = steps[round - 1];
+  const frame = now => {                           // 움직이는 과정을 1초 동안 보여준다
+    const part = Math.min(1, Math.max(0, now - began) / 1000);
+    draw(move(from, step, part));
+    if (part < 1) moving = requestAnimationFrame(frame);
+  };
+  moving = requestAnimationFrame(frame);
+}));
 $("space").addEventListener("pointerdown", e => $("space").setPointerCapture(e.pointerId));
 $("space").addEventListener("pointermove", e => {
   if (!$("space").hasPointerCapture(e.pointerId)) return;
   yaw += e.movementX * 0.008;
   pitch = Math.max(0.1, Math.min(0.75, pitch + e.movementY * 0.008));
-  drawSoon();
+  drawSpace(states[round]);
 });
+drawControls();
 draw();
 </script>
 </body>
 </html>
 ```
 
-카메라 높이가 같다고 알려준 적이 없다. 모든 사진의 재투영 오차를 줄였더니 높이가 저절로 맞춰졌다.
+사진 1, 2의 오차는 거의 0이다. 그 두 사진으로 만든 점이기 때문이다. 하지만 사진 36에서는 100픽셀 안팎으로 어긋난다.
 
-### 9.1 K와 왜곡 계수도 함께 고친다
+**Bundle Adjustment(BA)** 는 이때 카메라 36만 옮기지 않는다. 카메라와 3D 점을 **모두 한꺼번에** 조금씩 움직여서, 전체가 가장 잘 맞는 상태를 찾는다.
 
-위 위젯에서는 카메라의 높이와 3D 점만 움직였다. 실제 BA는 더 많은 값을 함께 고친다.
+### 9.1 모든 오차를 더해서 값 하나로 만든다
+
+3D 점을 투영한 위치와 실제로 찾은 특징점 사이의 거리를 **재투영 오차**라고 한다. 점은 **그 점이 보이는 사진에만** 투영한다. 예를 들어 사진 3장과 점 4개가 있으면 이렇다.
+
+| | 점 A | 점 B | 점 C | 점 D |
+|---|---|---|---|---|
+| 사진 1 | 보임 | 보임 | 보임 | |
+| 사진 2 | 보임 | 보임 | | 보임 |
+| 사진 3 | | 보임 | 보임 | 보임 |
+
+"보임"마다 오차가 하나씩, 모두 9개 나온다. 이것을 제곱해서 더한 **합계 하나**를 줄인다.
+
+$$
+\min_{R,\,t,\,f,\,k,\,X} \ \sum_{i,\,j} \left\| \, u_{ij} - \text{투영한 위치}(R_i, t_i, f, k, X_j) \, \right\|^2
+$$
+
+$u_{ij}$는 $i$번 사진에서 찾은 $j$번 점의 픽셀 위치다. 이 식에서 $f$와 $k$는 모든 사진을 같은 카메라로 찍었을 때를 쓴 것이다.
+
+사진마다 따로 맞추면 안 된다. 사진 1에 맞추려고 점 B를 옮기면 사진 2와 3에서 어긋날 수 있다. 여러 사진에 함께 보이는 점이 카메라들을 서로 묶어 준다.
+
+### 9.2 무엇을 어느 쪽으로 얼마나 움직일까
+
+먼저 값을 조금 바꿨을 때 픽셀이 얼마나 움직이는지 구한다. 이것이 **미분값**이다. 가로 방향만 보면 투영은 $u = f\,X/Z$ 이고, $f=1000$, $X=1$, $Z=10$일 때 미분값은 이렇다.
+
+| 바꾸는 값 | 미분값 | 뜻 |
+|---|---|---|
+| $f$ | $X/Z = 0.1$ | $f$를 1 늘리면 0.1픽셀 움직인다 |
+| $X$ | $f/Z = 100$ | $X$를 0.01 늘리면 1픽셀 움직인다 |
+| $Z$ | $-fX/Z^2 = -10$ | $Z$를 0.1 늘리면 반대쪽으로 1픽셀 움직인다 |
+
+부호는 방향을, 크기는 얼마나 민감한지를 알려 준다. 점마다, 사진마다 값이 다르다.
+
+픽셀 하나로는 무엇이 틀렸는지 알 수 없다. **여러 점이 어긋난 모양**을 함께 봐야 한다. 초점거리와 카메라의 좌우 회전만 모른다고 하자. 중심에서 오른쪽으로 100픽셀인 점은 $+3$, 왼쪽으로 100픽셀인 점은 $+1$픽셀 움직여야 한다. 회전의 미분값은 1도에 약 17.6픽셀이다.
+
+$$
+\begin{aligned}
+0.1\,\Delta f + 17.6\,\Delta\theta &= 3 \\
+-0.1\,\Delta f + 17.6\,\Delta\theta &= 1
+\end{aligned}
+$$
+
+풀면 초점거리는 $+10$, 회전은 약 $+0.11$도다. 두 점이 같이 움직인 만큼은 회전, 서로 벌어진 만큼은 초점거리로 나뉜다. 우선순위를 정해 하나씩 고치는 것이 아니라, 식을 함께 풀면 모든 값의 방향과 크기가 **한 번에** 나온다.
+
+실제 BA는 같은 일을 크게 한다. 모든 미분값을 모은 표를 $J$, 각 픽셀이 움직여야 하는 양을 $r$, 구하려는 이동량을 $\Delta$라고 하면 이렇게 쓴다.
+
+$$
+(J^\top J + \lambda D)\,\Delta = J^\top r
+$$
+
+1. 모든 점을 투영해서 오차 $r$과 미분값 $J$를 구한다.
+2. 식을 풀어 이동량 $\Delta$를 구한다.
+3. 카메라, 3D 점, $f$, $k$를 한꺼번에 움직인다.
+4. 오차의 합이 줄었으면 받아들이고, 늘었으면 되돌린 뒤 더 조금만 움직인다. 얼마나 조심스럽게 움직일지를 $\lambda$가 정한다. $D$는 단위가 다른 값들의 크기를 맞춰 준다.
+5. 오차가 거의 줄지 않을 때까지 반복한다.
+
+이 방법을 **Levenberg-Marquardt**라고 한다. 위 위젯도 이렇게 계산한다.
+
+> [!note] 카메라 1은 왜 움직이지 않을까?
+> 카메라와 점을 모두 똑같이 옮겨도 사진에 투영되는 위치는 그대로다. 그래서 기준이 없으면 답이 하나로 정해지지 않는다. 카메라 1이 정확해서가 아니라, 기준으로 삼으려고 고정한 것이다.
+
+### 9.3 K와 왜곡 계수도 함께 고친다
+
+BA가 고치는 값은 카메라의 위치와 3D 점만이 아니다.
 
 | 고치는 값 | 뜻 | COLMAP의 기본 설정 |
 |---|---|---|
